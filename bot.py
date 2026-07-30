@@ -125,6 +125,17 @@ def run_python(code: str, run_id=None) -> str:
                     exec(compile(head, "<agent>", "exec"), env)
                     value = eval(compile(tail, "<agent>", "eval"), env)
                     if value is not None:
+                        # Unwrap numpy/pandas scalars so the model sees plain
+                        # Python (np.float64(44.0) -> 44) and doesn't transcribe
+                        # a float where the grader expects an int.
+                        item = getattr(value, "item", None)
+                        if callable(item) and getattr(value, "ndim", None) == 0:
+                            try:
+                                value = value.item()
+                            except Exception:
+                                pass
+                        if isinstance(value, float) and value.is_integer():
+                            value = int(value)
                         print(repr(value))
                 else:
                     exec(compile(tree, "<agent>", "exec"), env)
@@ -236,6 +247,22 @@ def extract_json(text: str):
     return None
 
 
+def normalize_numbers(value):
+    """Turn whole-number floats into ints recursively (44.0 -> 44).
+
+    The grader compares answers exact-match, so a float where an int was
+    expected scores zero. numpy/pandas results frequently arrive as floats."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, list):
+        return [normalize_numbers(v) for v in value]
+    if isinstance(value, dict):
+        return {k: normalize_numbers(v) for k, v in value.items()}
+    return value
+
+
 def solve(chat_id: int, question: str) -> str:
     """Run the agent loop; return the final JSON reply text."""
     run_id = f"{chat_id}:{time.time()}:{threading.get_ident()}"
@@ -288,6 +315,7 @@ def solve(chat_id: int, question: str) -> str:
         obj = {"answer": (final_text or "unable to determine").strip()[:1000]}
     if "answer" not in obj:
         obj = {"answer": obj}
+    obj["answer"] = normalize_numbers(obj["answer"])
     obj["log_url"] = LOG_URL
     reply = json.dumps(obj, ensure_ascii=False)
 
