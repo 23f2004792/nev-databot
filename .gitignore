@@ -1,0 +1,5 @@
+venv/
+.env
+*.jsonl
+tg_offset.txt
+__pycache__/
